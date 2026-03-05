@@ -1,0 +1,14 @@
+{
+  "name": "sg-bridge",
+  "version": "1.0.0",
+  "description": "Singaporean Floating Bridge - Online Multiplayer Card Game",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "socket.io": "^4.7.4"
+  }
+}

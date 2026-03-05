@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>SG Floating Bridge</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: Arial, sans-serif; background: #0a0a0a; color: #e0e0e0; overflow: hidden; user-select: none; }
+button { font-family: inherit; cursor: pointer; }
+input { font-family: inherit; }
+.game-root { width: 100vw; height: 100vh; display: flex; flex-direction: column; position: relative; }
+
+/* Lobby */
+.lobby { min-height: 100vh; background: linear-gradient(135deg, #1a3a2a 0%, #0d2818 50%, #0a1f14 100%); display: flex; align-items: center; justify-content: center; }
+.lobby-box { background: linear-gradient(180deg, #1e5030, #163d25); border: 3px solid #2a7040; border-radius: 20px; padding: 36px; width: 400px; max-width: 90vw; box-shadow: 0 0 60px rgba(0,0,0,0.5); }
+.lobby-title { text-align: center; margin-bottom: 28px; }
+.lobby-title h1 { font-size: 36px; color: #ffd700; text-shadow: 0 2px 8px rgba(0,0,0,0.5); font-weight: 900; font-style: italic; }
+.lobby-title .sub { font-size: 11px; letter-spacing: 4px; color: #7ab88a; text-transform: uppercase; margin-bottom: 4px; }
+.lobby-title .suits { color: #7ab88a; font-size: 18px; margin-top: 4px; letter-spacing: 8px; }
+.lobby-input { width: 100%; padding: 10px 14px; background: rgba(0,0,0,0.35); border: 2px solid #2a7040; border-radius: 8px; color: #e0f0e0; font-size: 16px; outline: none; margin-bottom: 16px; }
+.lobby-input::placeholder { color: #4a8a5a; }
+.lobby-input.code { font-size: 22px; text-align: center; letter-spacing: 8px; color: #ffd700; }
+.lobby-tabs { display: flex; margin-bottom: 16px; border-radius: 8px; overflow: hidden; border: 2px solid #2a7040; }
+.lobby-tab { flex: 1; padding: 10px; border: none; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+.lobby-tab.active { background: #2a7040; color: #fff; }
+.lobby-tab.inactive { background: rgba(0,0,0,0.3); color: #7ab88a; }
+.lobby-btn { width: 100%; padding: 14px; border: none; border-radius: 10px; font-size: 16px; font-weight: 700; background: linear-gradient(180deg, #ffd700, #e6a800); color: #1a3a2a; box-shadow: 0 4px 12px rgba(0,0,0,0.3); letter-spacing: 1px; }
+.lobby-btn:hover { filter: brightness(1.1); }
+.lobby-msg { text-align: center; color: #ff6b6b; font-size: 13px; margin-top: 12px; }
+.lobby-players { margin-top: 16px; padding: 12px; background: rgba(0,0,0,0.2); border-radius: 8px; }
+.lobby-players .lp { color: #7ab88a; font-size: 13px; padding: 3px 0; }
+.lobby-players .lp .seat { color: #ffd700; font-weight: 700; }
+.lobby-room-list { margin-top: 12px; max-height: 200px; overflow-y: auto; }
+.lobby-room-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: rgba(0,0,0,0.2); border-radius: 6px; margin-bottom: 6px; }
+.lobby-room-item .rc { color: #ffd700; font-weight: 700; font-size: 15px; letter-spacing: 3px; }
+.lobby-room-item .rp { color: #7ab88a; font-size: 12px; }
+.lobby-room-item button { padding: 4px 14px; border: 1px solid #2a7040; background: rgba(42,112,64,0.3); color: #7ab88a; border-radius: 4px; font-size: 12px; }
+
+/* Game Table */
+.table-bg { flex: 1; position: relative; overflow: hidden; background: radial-gradient(ellipse at center, #6b1010 0%, #4a0a0a 30%, #2a0505 60%, #1a0303 100%); }
+.felt { position: absolute; top: 46%; left: 50%; transform: translate(-50%, -50%); width: 88%; max-width: 780px; height: 80%; max-height: 480px; background: radial-gradient(ellipse at 45% 40%, #3a8a4a 0%, #2d7a3a 15%, #1e5a28 40%, #164a20 65%, #0f3518 100%); border-radius: 50%; border: 10px solid #2a1a0a; box-shadow: 0 0 0 3px #6a5a2a, 0 0 0 7px #3a2a1a, 0 0 0 14px rgba(0,0,0,0.5), 0 0 60px rgba(0,0,0,0.6), inset 0 0 100px rgba(0,0,0,0.15); }
+.red-diamond { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%) rotate(45deg); width: 30%; height: 40%; background: radial-gradient(ellipse at center, #9b2020, #7a1818 50%, #5a1212); border-radius: 12px; border: 2px solid rgba(0,0,0,0.3); box-shadow: inset 0 0 25px rgba(0,0,0,0.4); }
+.trick-area { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 170px; height: 160px; z-index: 10; }
+.trick-card { position: absolute; transition: all 0.25s ease-out; }
+.trick-card.seat0 { bottom: -14px; left: 50%; transform: translateX(-50%); }
+.trick-card.seat1 { top: 50%; left: -10px; transform: translateY(-50%); }
+.trick-card.seat2 { top: -14px; left: 50%; transform: translateX(-50%); }
+.trick-card.seat3 { top: 50%; right: -10px; transform: translateY(-50%); }
+
+/* Cards */
+.mini-card { width: 52px; height: 72px; border-radius: 6px; background: linear-gradient(160deg, #fff, #f0ede4); border: 1.5px solid #999; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; position: relative; box-shadow: 1px 2px 8px rgba(0,0,0,0.5); flex-shrink: 0; }
+.mini-card .tl { position: absolute; top: 3px; left: 5px; font-size: 13px; font-weight: 900; line-height: 1.15; }
+.mini-card .center { font-size: 26px; margin-top: 4px; }
+.hand-card { width: 64px; height: 90px; border-radius: 7px; background: linear-gradient(160deg, #fff, #f0ede4); border: 1.5px solid #bbb; position: relative; box-shadow: 0 2px 6px rgba(0,0,0,0.35); flex-shrink: 0; transition: border 0.15s; }
+.hand-card.selected { border: 2.5px solid #ffd700; box-shadow: 0 0 14px rgba(255,215,0,0.5), 0 4px 10px rgba(0,0,0,0.4); }
+.hand-card .tl { position: absolute; top: 4px; left: 5px; font-size: 15px; font-weight: 900; line-height: 1.15; }
+.hand-card .tl .s { font-size: 16px; }
+.hand-card .center { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: 30px; opacity: 0.9; }
+.hand-card .br { position: absolute; bottom: 4px; right: 5px; font-size: 15px; font-weight: 900; line-height: 1.15; transform: rotate(180deg); }
+.hand-card .br .s { font-size: 16px; }
+.facedown { width: 24px; height: 34px; border-radius: 3px; background: linear-gradient(135deg, #c41e3a, #8b1528); border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+.facedown-h { width: 34px; height: 24px; border-radius: 3px; background: linear-gradient(135deg, #c41e3a, #8b1528); border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+
+/* Player areas */
+.player-area { position: absolute; display: flex; align-items: center; z-index: 5; }
+.player-area.top { top: 2px; left: 50%; transform: translateX(-50%); flex-direction: column; gap: 2px; }
+.player-area.left { left: 2px; top: 44%; transform: translateY(-50%); gap: 4px; }
+.player-area.right { right: 2px; top: 44%; transform: translateY(-50%); flex-direction: row-reverse; gap: 4px; }
+.player-info { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.player-avatar { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 18px; border: 2.5px solid rgba(255,255,255,0.2); box-shadow: 0 2px 8px rgba(0,0,0,0.5); }
+.player-avatar.active { border-color: #ffd700; box-shadow: 0 0 12px rgba(255,215,0,0.5); }
+.player-name { font-size: 11px; font-weight: 700; color: #ddd; text-shadow: 0 1px 3px rgba(0,0,0,0.8); text-align: center; }
+.player-name.active { color: #ffd700; }
+.player-status { font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 4px; }
+.player-status.thinking { color: #ffd700; background: rgba(255,215,0,0.15); }
+.player-status.waiting { color: #999; }
+.trick-badge { background: linear-gradient(180deg, #2a2a2a, #111); border: 2px solid #ffd700; border-radius: 6px; padding: 2px 8px; font-size: 14px; font-weight: 900; color: #ffd700; min-width: 20px; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,0.5); }
+
+/* Contract badge */
+.contract-badge { position: absolute; top: 8px; left: 10px; z-index: 30; display: flex; flex-direction: column; gap: 4px; }
+.contract-box { background: linear-gradient(180deg, #1a1a1a, #0a0a0a); border: 2px solid #888; border-radius: 8px; padding: 4px 10px; display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.6); }
+.contract-label { font-size: 10px; color: #aaa; font-weight: 700; }
+.contract-num { font-size: 22px; font-weight: 900; color: #fff; line-height: 1; }
+.contract-suit { font-size: 24px; line-height: 1; }
+.partner-card-val { font-size: 18px; font-weight: 900; line-height: 1; }
+
+/* Panels */
+.panel { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 30; background: linear-gradient(180deg, #1a4a28, #0f3518); border: 3px solid #2a7040; border-radius: 12px; padding: 14px 22px; box-shadow: 0 8px 32px rgba(0,0,0,0.7); min-width: 290px; }
+.panel-title { text-align: center; color: #ffd700; font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+.panel-sub { text-align: center; color: #7ab88a; font-size: 11px; margin-bottom: 8px; }
+.panel-row { display: flex; gap: 3px; justify-content: center; margin-bottom: 6px; }
+.panel-label { color: #7ab88a; font-size: 10px; font-weight: 700; margin-bottom: 3px; }
+.bid-btn { width: 38px; height: 32px; border-radius: 4px; border: 2px solid #2a5035; background: rgba(0,0,0,0.3); cursor: pointer; font-size: 15px; font-weight: 700; }
+.bid-btn.sel { border-color: #ffd700; background: rgba(255,215,0,0.15); }
+.bid-btn.red { color: #ff4444; }
+.bid-btn.white { color: #ddd; }
+.bid-btn.nt { color: #fff; }
+.level-btn { width: 32px; height: 32px; border-radius: 5px; border: 2px solid #2a5035; background: rgba(0,0,0,0.3); color: #7ab88a; cursor: pointer; font-size: 15px; font-weight: 700; }
+.level-btn.sel { border-color: #ffd700; background: rgba(255,215,0,0.2); color: #ffd700; }
+.rank-btn { min-width: 28px; height: 28px; border-radius: 4px; border: 2px solid #2a5035; background: rgba(0,0,0,0.3); color: #7ab88a; cursor: pointer; font-size: 12px; font-weight: 700; padding: 0 3px; }
+.rank-btn.sel { border-color: #ffd700; background: rgba(255,215,0,0.2); color: #ffd700; }
+.btn-bid { padding: 7px 24px; border-radius: 5px; border: none; font-size: 13px; font-weight: 800; background: linear-gradient(180deg, #ffd700, #cc9900); color: #1a3a2a; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+.btn-pass { padding: 7px 24px; border-radius: 5px; border: 2px solid #555; font-size: 13px; font-weight: 800; background: rgba(0,0,0,0.4); color: #aaa; }
+.btn-confirm { padding: 7px 28px; border-radius: 5px; border: none; font-size: 16px; font-weight: 800; background: linear-gradient(180deg, #4CAF50, #2E7D32); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+.btn-play { padding: 6px 20px; border-radius: 6px; border: none; font-size: 13px; font-weight: 800; letter-spacing: 1px; background: linear-gradient(180deg, #4CAF50, #2E7D32); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+.btn-next { padding: 10px 32px; border-radius: 8px; border: none; font-size: 14px; font-weight: 700; background: linear-gradient(180deg, #ffd700, #cc9900); color: #1a1a2e; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+
+/* Message banner */
+.msg-banner { position: absolute; bottom: 22%; left: 50%; transform: translateX(-50%); z-index: 25; pointer-events: none; }
+.msg-banner .inner { background: linear-gradient(90deg, transparent, rgba(0,0,0,0.9) 15%, rgba(0,0,0,0.9) 85%, transparent); padding: 7px 50px; color: #ffd700; font-size: 16px; font-weight: 800; white-space: nowrap; text-shadow: 0 2px 6px rgba(0,0,0,0.9); text-align: center; }
+
+/* Round end */
+.round-end { position: absolute; top: 46%; left: 50%; transform: translate(-50%,-50%); z-index: 30; background: linear-gradient(180deg, #1a1a2e, #0d0d1a); border: 3px solid #ffd700; border-radius: 16px; padding: 24px 32px; box-shadow: 0 0 40px rgba(255,215,0,0.15); text-align: center; min-width: 280px; }
+
+/* Bottom hand */
+.hand-bar { padding: 2px 10px 6px; background: linear-gradient(180deg, rgba(60,10,10,0.4), rgba(30,5,5,0.7)); border-top: 2px solid rgba(100,50,20,0.3); flex-shrink: 0; z-index: 15; }
+.hand-header { display: flex; justify-content: space-between; align-items: center; padding: 0 6px; margin-bottom: 1px; }
+.hand-cards { display: flex; justify-content: center; padding: 2px 0; overflow-x: auto; }
+.card-wrap { transition: transform 0.15s ease; }
+
+/* Waiting room */
+.waiting-overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 30; background: rgba(0,0,0,0.85); border: 2px solid #2a7040; border-radius: 16px; padding: 30px 40px; text-align: center; }
+.waiting-overlay h2 { color: #ffd700; font-size: 20px; margin-bottom: 12px; }
+.waiting-overlay .code { color: #ffd700; font-size: 32px; letter-spacing: 8px; font-weight: 900; margin-bottom: 16px; }
+.waiting-overlay .players-list { text-align: left; }
+.waiting-overlay .seat-row { color: #7ab88a; font-size: 14px; padding: 4px 0; }
+.waiting-overlay .seat-row .sn { color: #ffd700; font-weight: 700; }
+.waiting-overlay .seat-row.empty { color: #555; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// ─── Constants ───
+const SUITS = ["C","D","H","S"];
+const SUIT_SYM = {C:"♣",D:"♦",H:"♥",S:"♠"};
+const SUIT_COL = {C:"#2a2a2a",D:"#d42020",H:"#d42020",S:"#2a2a2a"};
+const RANKS = ["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
+const BID_SUITS = ["C","D","H","S","NT"];
+const BID_SUIT_NAMES = {C:"♣",D:"♦",H:"♥",S:"♠",NT:"NT"};
+const AVATARS = ["😎","🤠","😤","🚀"];
+const AVATAR_COLS = ["#4a90d9","#e6a800","#d94a4a","#50b050"];
+
+let socket = null;
+let state = { screen: "lobby", lobbyTab: "create", playerName: "", roomCode: "", joinCode: "", msg: "", rooms: [] };
+let game = null; // server game state
+let selectedBid = { level: 1, suit: "C" };
+let calledCard = { rank: "A", suit: "S" };
+let selectedCard = null;
+
+function $(sel) { return document.querySelector(sel); }
+function render() { $("#app").innerHTML = state.screen === "lobby" ? renderLobby() : renderGame(); attachEvents(); }
+
+// ─── Lobby ───
+function renderLobby() {
+  return `<div class="lobby"><div class="lobby-box">
+    <div class="lobby-title">
+      <div class="sub">Singapore</div>
+      <h1>FLOATING BRIDGE</h1>
+      <div class="suits">♣ ♦ ♥ ♠</div>
+    </div>
+    <label style="font-size:12px;color:#7ab88a;font-weight:700;display:block;margin-bottom:6px">YOUR NAME</label>
+    <input class="lobby-input" id="nameInput" placeholder="Enter name..." value="${esc(state.playerName)}">
+    <div class="lobby-tabs">
+      <button class="lobby-tab ${state.lobbyTab==='create'?'active':'inactive'}" data-tab="create">CREATE ROOM</button>
+      <button class="lobby-tab ${state.lobbyTab==='join'?'active':'inactive'}" data-tab="join">JOIN ROOM</button>
+      <button class="lobby-tab ${state.lobbyTab==='browse'?'active':'inactive'}" data-tab="browse">BROWSE</button>
+    </div>
+    ${state.lobbyTab==='create'?`<button class="lobby-btn" id="createBtn">CREATE & WAIT FOR PLAYERS</button>`:''}
+    ${state.lobbyTab==='join'?`<input class="lobby-input code" id="codeInput" placeholder="ROOM CODE" maxlength="5" value="${esc(state.joinCode)}"><button class="lobby-btn" id="joinBtn">JOIN GAME</button>`:''}
+    ${state.lobbyTab==='browse'?`<div class="lobby-room-list" id="roomList">${state.rooms.length?state.rooms.map(r=>`<div class="lobby-room-item"><span class="rc">${r.code}</span><span class="rp">${r.playerCount}/4</span><button data-join="${r.code}">JOIN</button></div>`).join(''):'<div style="color:#4a8a5a;font-size:13px;text-align:center;padding:20px">No open rooms found. Create one!</div>'}</div><button class="lobby-btn" id="refreshBtn" style="margin-top:10px">REFRESH</button>`:''}
+    ${state.msg?`<div class="lobby-msg">${esc(state.msg)}</div>`:''}
+  </div></div>`;
+}
+
+// ─── Game ───
+function renderGame() {
+  if (!game) return '<div class="game-root"><div class="table-bg"></div></div>';
+  const g = game;
+  const mySeat = g.mySeat;
+  // Map seats to positions: my seat = bottom, then clockwise: left, top, right
+  const seatOrder = [mySeat, (mySeat+1)%4, (mySeat+2)%4, (mySeat+3)%4]; // [bottom, left, top, right]
+  const posNames = ["bottom","left","top","right"];
+  const myHand = g.hands[mySeat] || [];
+  const isMyTurn = g.currentPlayer === mySeat;
+  const isPlaying = g.phase === "playing";
+  const isRoundEnd = g.phase === "round_end";
+  const isBidding = g.phase === "bidding";
+  const isCalling = g.phase === "calling";
+  const isWaiting = g.phase === "waiting";
+
+  // Player name lookup
+  const nameOf = (seat) => { const p = g.players.find(p=>p.seat===seat); return p ? p.name : `Seat ${seat+1}`; };
+  const statusOf = (seat) => { if (isRoundEnd) return ""; return g.currentPlayer === seat ? "thinking" : "waiting"; };
+
+  // Build trick cards
+  let trickHtml = '';
+  for (const t of g.trick) {
+    const posIdx = seatOrder.indexOf(t.playerIdx);
+    const pos = posNames[posIdx];
+    const col = SUIT_COL[t.card.suit];
+    trickHtml += `<div class="trick-card seat${posIdx}"><div class="mini-card"><div class="tl" style="color:${col}">${t.card.rank}<br>${SUIT_SYM[t.card.suit]}</div><div class="center" style="color:${col}">${SUIT_SYM[t.card.suit]}</div></div></div>`;
+  }
+
+  // Other players (left=1, top=2, right=3 in seatOrder)
+  function renderOtherPlayer(posIdx) {
+    const seat = seatOrder[posIdx];
+    const name = nameOf(seat);
+    const st = statusOf(seat);
+    const isCur = g.currentPlayer === seat;
+    const isDec = g.declarer === seat;
+    const isPar = g.partnerRevealed && g.partner === seat;
+    const handSize = g.handSizes[seat] || 0;
+    const tricks = g.playerTricks[seat] || 0;
+    const showTricks = isPlaying || isRoundEnd;
+    const isVert = posIdx === 1 || posIdx === 3;
+
+    let cardsHtml = '';
+    if (isVert) {
+      for (let i = 0; i < handSize; i++) cardsHtml += `<div class="facedown-h" style="margin-top:${i>0?'-12px':'0'}"></div>`;
+    } else {
+      for (let i = 0; i < handSize; i++) cardsHtml += `<div class="facedown" style="margin-left:${i>0?'-12px':'0'}"></div>`;
+    }
+
+    const nameClass = isCur ? 'player-name active' : 'player-name';
+    const avatarClass = isCur ? 'player-avatar active' : 'player-avatar';
+    const statusClass = st === 'thinking' ? 'player-status thinking' : 'player-status waiting';
+
+    return `<div class="player-info">
+      ${showTricks?`<div class="trick-badge">${tricks}</div>`:''}
+      <div class="${statusClass}">${st}</div>
+      <div class="${avatarClass}" style="background:linear-gradient(135deg,${AVATAR_COLS[seat]},${AVATAR_COLS[seat]}88)">${AVATARS[seat]}</div>
+      <div class="${nameClass}">${esc(name)}${isDec?' 👑':''}${isPar?' 🤝':''}</div>
+    </div>
+    <div style="display:flex;${isVert?'flex-direction:column':''}">${cardsHtml}</div>`;
+  }
+
+  // Contract badge
+  let contractHtml = '';
+  if (g.currentBid) {
+    const suitCol = (g.currentBid.suit==='H'||g.currentBid.suit==='D') ? '#ff3333' : g.currentBid.suit==='NT' ? '#ffd700' : '#fff';
+    contractHtml += `<div class="contract-box"><div class="contract-label">Contract</div><div class="contract-num">${g.currentBid.level}</div><div class="contract-suit" style="color:${suitCol}">${BID_SUIT_NAMES[g.currentBid.suit]}</div></div>`;
+  }
+  if (g.partnerCard) {
+    const pcCol = (g.partnerCard.suit==='H'||g.partnerCard.suit==='D') ? '#ff3333' : '#fff';
+    contractHtml += `<div class="contract-box"><div class="contract-label">Partner Card</div><div class="partner-card-val" style="color:${pcCol}">${g.partnerCard.rank}${SUIT_SYM[g.partnerCard.suit]}</div></div>`;
+  }
+
+  // Bottom hand
+  let handHtml = '';
+  const total = myHand.length;
+  const mid = (total - 1) / 2;
+  for (let i = 0; i < total; i++) {
+    const c = myHand[i];
+    const offset = i - mid;
+    const angle = offset * 2.0;
+    const yOff = Math.abs(offset) * 1.2;
+    const isSel = selectedCard && selectedCard.rank === c.rank && selectedCard.suit === c.suit;
+    const y = isSel ? yOff - 22 : yOff;
+    const col = SUIT_COL[c.suit];
+    const selClass = isSel ? ' selected' : '';
+    handHtml += `<div class="card-wrap" style="transform:rotate(${angle}deg) translateY(${y}px);margin-left:${i>0?'-4px':'0'};z-index:${isSel?50:i}" data-card="${c.rank}|${c.suit}">
+      <div class="hand-card${selClass}">
+        <div class="tl" style="color:${col}">${c.rank}<div class="s">${SUIT_SYM[c.suit]}</div></div>
+        <div class="center" style="color:${col}">${SUIT_SYM[c.suit]}</div>
+        <div class="br" style="color:${col}">${c.rank}<div class="s">${SUIT_SYM[c.suit]}</div></div>
+      </div>
+    </div>`;
+  }
+
+  // My player info
+  const myName = nameOf(mySeat);
+  const mySt = statusOf(mySeat);
+  const myTricks = g.playerTricks[mySeat] || 0;
+  const showMyTricks = isPlaying || isRoundEnd;
+  const myIsCur = g.currentPlayer === mySeat;
+  const myIsDec = g.declarer === mySeat;
+  const myIsPar = g.partnerRevealed && g.partner === mySeat;
+
+  // Bidding panel
+  let biddingHtml = '';
+  if (isBidding) {
+    if (isMyTurn) {
+      let suitBtns = BID_SUITS.map(s => {
+        const sel = selectedBid.suit===s ? ' sel' : '';
+        const colClass = (s==='H'||s==='D') ? 'red' : s==='NT' ? 'nt' : 'white';
+        return `<button class="bid-btn${sel} ${colClass}" data-bidsuit="${s}">${BID_SUIT_NAMES[s]}</button>`;
+      }).join('');
+      let lvlBtns = [1,2,3,4,5,6,7].map(l => `<button class="level-btn${selectedBid.level===l?' sel':''}" data-bidlevel="${l}">${l}</button>`).join('');
+      let curBidText = g.currentBid ? `<div class="panel-sub">Current: ${g.currentBid.level} ${BID_SUIT_NAMES[g.currentBid.suit]}</div>` : '<div style="height:8px"></div>';
+      biddingHtml = `<div class="panel"><div class="panel-title">Place your bid</div>${curBidText}
+        <div class="panel-label">Suit</div><div class="panel-row">${suitBtns}</div>
+        <div class="panel-label">Level</div><div class="panel-row">${lvlBtns}</div>
+        <div class="panel-row" style="gap:8px;margin-top:6px"><button class="btn-bid" id="doBid">BID</button><button class="btn-pass" id="doPass">PASS</button></div>
+      </div>`;
+    } else {
+      biddingHtml = `<div class="panel"><div class="panel-title">${esc(nameOf(g.currentPlayer))}'s turn</div>
+        ${g.currentBid?`<div class="panel-sub">Current: ${g.currentBid.level} ${BID_SUIT_NAMES[g.currentBid.suit]}</div>`:''}
+        <div style="text-align:center;padding:10px;color:#7ab88a;font-size:13px">Waiting...</div></div>`;
+    }
+  }
+
+  // Calling panel
+  let callingHtml = '';
+  if (isCalling) {
+    if (isMyTurn) {
+      let suitBtns = SUITS.map(s => {
+        const sel = calledCard.suit===s ? ' sel' : '';
+        const colClass = (s==='H'||s==='D') ? 'red' : 'white';
+        return `<button class="bid-btn${sel} ${colClass}" data-callsuit="${s}">${SUIT_SYM[s]}</button>`;
+      }).join('');
+      let rankBtns = [...RANKS].reverse().map(r => `<button class="rank-btn${calledCard.rank===r?' sel':''}" data-callrank="${r}">${r}</button>`).join('');
+      callingHtml = `<div class="panel" style="min-width:320px"><div class="panel-title">Choose partner card</div>
+        <div class="panel-sub">Your partner will be the one who holds this card.</div>
+        <div class="panel-label">Suit</div><div class="panel-row">${suitBtns}</div>
+        <div class="panel-label">Rank</div><div class="panel-row" style="flex-wrap:wrap;gap:2px">${rankBtns}</div>
+        <div style="text-align:center;margin-top:8px"><button class="btn-confirm" id="doCall">✓</button></div>
+      </div>`;
+    } else {
+      callingHtml = `<div class="panel"><div class="panel-title">${esc(nameOf(g.currentPlayer))} choosing partner...</div></div>`;
+    }
+  }
+
+  // Waiting overlay
+  let waitingHtml = '';
+  if (isWaiting) {
+    let seats = '';
+    for (let i = 0; i < 4; i++) {
+      const p = g.players.find(p=>p.seat===i);
+      seats += p
+        ? `<div class="seat-row"><span class="sn">Seat ${i+1}:</span> ${esc(p.name)} ${AVATARS[i]}</div>`
+        : `<div class="seat-row empty">Seat ${i+1}: (empty)</div>`;
+    }
+    waitingHtml = `<div class="waiting-overlay">
+      <h2>Waiting for players...</h2>
+      <div class="code">${g.code}</div>
+      <div style="color:#7ab88a;font-size:12px;margin-bottom:12px">Share this code with your friends!</div>
+      <div class="players-list">${seats}</div>
+      <div style="color:#555;font-size:12px;margin-top:12px">${g.players.length}/4 players</div>
+    </div>`;
+  }
+
+  // Round end
+  let roundEndHtml = '';
+  if (isRoundEnd) {
+    const won = g.declarerTricks >= g.requiredTricks;
+    const decName = nameOf(g.declarer);
+    const parName = g.partner !== g.declarer ? nameOf(g.partner) : null;
+    roundEndHtml = `<div class="round-end">
+      <div style="font-size:36px;margin-bottom:6px">${won?'🏆':'💔'}</div>
+      <div style="font-size:20px;font-weight:900;margin-bottom:6px;color:${won?'#4CAF50':'#f44336'}">${won?'CONTRACT MADE!':'CONTRACT FAILED!'}</div>
+      <div style="font-size:12px;color:#aaa;margin-bottom:3px">${esc(decName)}: ${g.playerTricks[g.declarer]} tricks${parName?` | ${esc(parName)}: ${g.playerTricks[g.partner]} tricks`:''}</div>
+      <div style="font-size:12px;color:#888;margin-bottom:16px">Team total: ${g.declarerTricks} / ${g.requiredTricks} needed</div>
+      <button class="btn-next" id="nextRound">NEXT ROUND</button>
+    </div>`;
+  }
+
+  // Message banner
+  let msgHtml = '';
+  if (state.msg && (isPlaying || isRoundEnd)) {
+    msgHtml = `<div class="msg-banner"><div class="inner">${esc(state.msg)}</div></div>`;
+  }
+
+  return `<div class="game-root">
+    ${contractHtml?`<div class="contract-badge">${contractHtml}</div>`:''}
+    <div class="table-bg">
+      <div class="felt">
+        <div class="red-diamond"></div>
+        <div class="trick-area">${trickHtml}</div>
+      </div>
+      <div class="player-area top">${renderOtherPlayer(2)}</div>
+      <div class="player-area left">${renderOtherPlayer(1)}</div>
+      <div class="player-area right">${renderOtherPlayer(3)}</div>
+      ${msgHtml}
+      ${biddingHtml}
+      ${callingHtml}
+      ${waitingHtml}
+      ${roundEndHtml}
+    </div>
+    <div class="hand-bar">
+      <div class="hand-header">
+        <div style="display:flex;align-items:center;gap:8px">
+          <div class="${myIsCur?'player-avatar active':'player-avatar'}" style="width:32px;height:32px;font-size:15px;background:linear-gradient(135deg,${AVATAR_COLS[mySeat]},${AVATAR_COLS[mySeat]}88)">${AVATARS[mySeat]}</div>
+          <div class="${myIsCur?'player-name active':'player-name'}" style="font-size:13px">${esc(myName)}${myIsDec?' 👑':''}${myIsPar?' 🤝':''}</div>
+          ${showMyTricks?`<div class="trick-badge">${myTricks}</div>`:''}
+          <div class="${mySt==='thinking'?'player-status thinking':'player-status waiting'}">${mySt}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+          ${selectedCard && isPlaying && isMyTurn ? '<button class="btn-play" id="playCard">PLAY</button>' : ''}
+          <div style="font-size:11px;color:#555">${myHand.length} cards</div>
+        </div>
+      </div>
+      <div class="hand-cards">${handHtml}</div>
+    </div>
+  </div>`;
+}
+
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// ─── Event Binding ───
+function attachEvents() {
+  // Lobby
+  document.querySelectorAll('.lobby-tab').forEach(b => b.onclick = () => { state.lobbyTab = b.dataset.tab; if (b.dataset.tab === 'browse') refreshRooms(); render(); });
+  const nameInput = $('#nameInput');
+  if (nameInput) nameInput.oninput = () => { state.playerName = nameInput.value; };
+  const codeInput = $('#codeInput');
+  if (codeInput) codeInput.oninput = () => { state.joinCode = codeInput.value.toUpperCase(); };
+  const createBtn = $('#createBtn');
+  if (createBtn) createBtn.onclick = doCreate;
+  const joinBtn = $('#joinBtn');
+  if (joinBtn) joinBtn.onclick = () => doJoin(state.joinCode);
+  const refreshBtn = $('#refreshBtn');
+  if (refreshBtn) refreshBtn.onclick = refreshRooms;
+  document.querySelectorAll('[data-join]').forEach(b => b.onclick = () => doJoin(b.dataset.join));
+
+  // Game - bidding
+  document.querySelectorAll('[data-bidsuit]').forEach(b => b.onclick = () => { selectedBid.suit = b.dataset.bidsuit; render(); });
+  document.querySelectorAll('[data-bidlevel]').forEach(b => b.onclick = () => { selectedBid.level = parseInt(b.dataset.bidlevel); render(); });
+  const doBidBtn = $('#doBid');
+  if (doBidBtn) doBidBtn.onclick = () => socket.emit('bid', selectedBid);
+  const doPassBtn = $('#doPass');
+  if (doPassBtn) doPassBtn.onclick = () => socket.emit('pass');
+
+  // Game - calling
+  document.querySelectorAll('[data-callsuit]').forEach(b => b.onclick = () => { calledCard.suit = b.dataset.callsuit; render(); });
+  document.querySelectorAll('[data-callrank]').forEach(b => b.onclick = () => { calledCard.rank = b.dataset.callrank; render(); });
+  const doCallBtn = $('#doCall');
+  if (doCallBtn) doCallBtn.onclick = () => socket.emit('callCard', calledCard);
+
+  // Game - card selection
+  document.querySelectorAll('[data-card]').forEach(el => {
+    el.onclick = () => {
+      if (!game || game.phase !== 'playing' || game.currentPlayer !== game.mySeat) return;
+      const [rank, suit] = el.dataset.card.split('|');
+      if (selectedCard && selectedCard.rank === rank && selectedCard.suit === suit) {
+        selectedCard = null;
+      } else {
+        selectedCard = { rank, suit };
+      }
+      render();
+    };
+  });
+  const playBtn = $('#playCard');
+  if (playBtn) playBtn.onclick = () => {
+    if (selectedCard) {
+      socket.emit('playCard', selectedCard);
+      selectedCard = null;
+    }
+  };
+
+  // Next round
+  const nextBtn = $('#nextRound');
+  if (nextBtn) nextBtn.onclick = () => socket.emit('nextRound');
+}
+
+// ─── Socket Actions ───
+function connectSocket() {
+  socket = io();
+  socket.on('gameState', (g) => { game = g; render(); });
+  socket.on('message', (msg) => { state.msg = msg; render(); });
+  socket.on('disconnect', () => { state.msg = 'Disconnected from server!'; render(); });
+}
+
+function doCreate() {
+  if (!state.playerName.trim()) { state.msg = 'Enter your name!'; render(); return; }
+  socket.emit('createRoom', { name: state.playerName.trim() }, (res) => {
+    if (res.success) { state.screen = 'game'; state.msg = ''; render(); }
+    else { state.msg = res.error; render(); }
+  });
+}
+
+function doJoin(code) {
+  if (!state.playerName.trim()) { state.msg = 'Enter your name!'; render(); return; }
+  if (!code || !code.trim()) { state.msg = 'Enter a room code!'; render(); return; }
+  socket.emit('joinRoom', { code: code.trim().toUpperCase(), name: state.playerName.trim() }, (res) => {
+    if (res.success) { state.screen = 'game'; state.msg = ''; render(); }
+    else { state.msg = res.error; render(); }
+  });
+}
+
+function refreshRooms() {
+  socket.emit('listRooms', (list) => { state.rooms = list; render(); });
+}
+
+// ─── Init ───
+connectSocket();
+render();
+</script>
+</body>
+</html>
